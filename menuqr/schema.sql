@@ -67,6 +67,10 @@ create index if not exists menu_views_menu_id_idx on menu_views(menu_id);
 -- Lives in a `private` schema so it is NOT reachable via the public REST API,
 -- only from inside the RLS policies below.
 create schema if not exists private;
+-- App roles need USAGE to reference the function from RLS policies (tables +
+-- storage). The schema stays out of PostgREST's exposed list, so this does not
+-- make anything in `private` callable over the REST API.
+grant usage on schema private to authenticated, anon;
 
 create or replace function private.is_org_member(org uuid)
 returns boolean
