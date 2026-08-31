@@ -337,3 +337,110 @@ export async function deleteItem(formData: FormData) {
   if (error) throw new Error(error.message);
   revalidatePath(`/dashboard/menus/${menuId}`);
 }
+
+// ---------- Bulk import ----------
+
+type ImportPayload = {
+  sections: {
+    name: string;
+    items: { name: string; description: string | null; price: number | null }[];
+  }[];
+};
+
+export async function commitImport(menuId: string, payload: ImportPayload) {
+  if (!menuId || !payload?.sections?.length) {
+    return { sectionsCreated: 0, itemsAdded: 0 };
+  }
+  const supabase = await createClient();
+
+  // RLS check: only proceeds if the user manages this menu.
+  const { data: menu } = await supabase
+    .from("menus")
+    .select("id")
+    .eq("id", menuId)
+    .maybeSingle();
+  if (!menu) throw new Error("Menu not found");
+
+  const { data: existingSections } = await supabase
+    .from("menu_sections")
+    .select("id, name, sort_order")
+    .eq("menu_id", menuId);
+
+  const byName = new Map<string, string>();
+  let maxOrder = -1;
+  for (const s of existingSections ?? []) {
+    byName.set(s.name.trim().toLowerCase(), s.id as string);
+    maxOrder = Math.max(maxOrder, s.sort_order as number);
+  }
+
+  // Create any sections that don't already exist.
+  const toCreate = payload.sections
+    .map((s) => s.name.trim())
+    .filter((n) => n && !byName.has(n.toLowerCase()))
+    .filter((n, i, arr) => arr.findIndex((x) => x.toLowerCase() === n.toLowerCase()) === i);
+
+  let sectionsCreated = 0;
+  if (toCreate.length) {
+    const rows = toCreate.map((name, i) => ({
+      menu_id: menuId,
+      name,
+      sort_order: maxOrder + 1 + i,
+    }));
+    const { data: created, error } = await supabase
+      .from("menu_sections")
+      .insert(rows)
+      .select("id, name");
+    if (error) throw new Error(error.message);
+    for (const c of created ?? []) {
+      byName.set((c.name as string).trim().toLowerCase(), c.id as string);
+    }
+    sectionsCreated = created?.length ?? 0;
+  }
+
+  // Current item counts per target section, for sort_order continuation.
+  const counts = new Map<string, number>();
+  for (const sectionId of new Set(byName.values())) {
+    const { count } = await supabase
+      .from("menu_items")
+      .select("id", { count: "exact", head: true })
+      .eq("menu_id", menuId)
+      .eq("section_id", sectionId);
+    counts.set(sectionId, count ?? 0);
+  }
+
+  const itemRows: {
+    menu_id: string;
+    section_id: string | null;
+    name: string;
+    description: string | null;
+    price: number | null;
+    sort_order: number;
+  }[] = [];
+
+  for (const section of payload.sections) {
+    const sectionId = byName.get(section.name.trim().toLowerCase()) ?? null;
+    let order = sectionId ? (counts.get(sectionId) ?? 0) : 0;
+    for (const item of section.items) {
+      const name = item.name?.trim();
+      if (!name) continue;
+      itemRows.push({
+        menu_id: menuId,
+        section_id: sectionId,
+        name,
+        description: item.description?.trim() || null,
+        price:
+          item.price != null && Number.isFinite(item.price) ? item.price : null,
+        sort_order: order++,
+      });
+    }
+    if (sectionId) counts.set(sectionId, order);
+  }
+
+  if (itemRows.length) {
+    const { error } = await supabase.from("menu_items").insert(itemRows);
+    if (error) throw new Error(error.message);
+  }
+
+  revalidatePath(`/dashboard/menus/${menuId}`);
+  return { sectionsCreated, itemsAdded: itemRows.length };
+}

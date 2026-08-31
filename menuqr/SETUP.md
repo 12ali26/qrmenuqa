@@ -60,14 +60,30 @@ your restaurant, create a menu, add items, and get a QR code.
 ## What works now
 
 - Passwordless sign-in (email link)
-- Create your restaurant, create menus, add/remove items, publish/unpublish
-- Public menu page at `/m/<menu-id>` that customers see
+- Create your restaurant, menus, sections, items (name + photo + price + description),
+  publish/unpublish, 86 / sold-out, drag-free reorder
+- Per-restaurant currency and logo
+- Public menu page at `/m/<menu-id>` with photos and section images
 - A downloadable QR code per menu that always shows the latest version
 - Every scan recorded in the `menu_views` table (dashboard charts come later)
 
+## Optional — enable "Import items" (PDF / Excel / CSV)
+
+The importer sends the uploaded file to Claude, which reads the menu into a
+review table you confirm before adding. It needs one key:
+
+1. Create a key at **https://console.anthropic.com/settings/keys**.
+2. Vercel → your project → **Settings → Environment Variables** → add
+   `ANTHROPIC_API_KEY` = that value (all environments). For local dev, also put it
+   in `.env.local`.
+3. Redeploy. The **Import from a PDF or spreadsheet** link on the menu editor
+   then works.
+
+Cost is well under $1 per full menu import.
+
 ## Not built yet
 
-Billing / paid plans, team members, item photos, custom branding, the analytics
+Billing / paid plans, team members, custom branding beyond the logo, the analytics
 dashboard UI, custom domains.
 
 ---

@@ -114,7 +114,15 @@ export default async function MenuEditorPage({
             <CardHeader>
               <CardTitle className="text-base">Add a section</CardTitle>
               <CardDescription>
-                Sections group items — Starters, Mains, Drinks, and so on.
+                Sections group items — Starters, Mains, Drinks, and so on. Have a
+                lot of items already?{" "}
+                <Link
+                  href={`/dashboard/menus/${menu.id}/import`}
+                  className="font-medium text-brand-teal-600 underline"
+                >
+                  Import from a PDF or spreadsheet
+                </Link>
+                .
               </CardDescription>
             </CardHeader>
             <CardContent>
