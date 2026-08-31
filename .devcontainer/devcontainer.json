@@ -1,0 +1,12 @@
+{
+  "name": "qrmenuqa",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
+  "postCreateCommand": "cd menuqr && npm install",
+  "forwardPorts": [3000],
+  "portsAttributes": {
+    "3000": {
+      "label": "MenuQR (Next.js dev)",
+      "onAutoForward": "openPreview"
+    }
+  }
+}

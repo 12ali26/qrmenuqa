@@ -1,0 +1,16 @@
+# Claude Code local settings (machine-specific)
+.claude/settings.local.json
+
+# Dependencies / build output (also covered by menuqr/.gitignore)
+node_modules/
+.next/
+out/
+
+# Env files — never commit real secrets
+.env
+.env.*
+!.env.example
+
+# OS junk
+.DS_Store
+Thumbs.db

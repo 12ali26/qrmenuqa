@@ -1,0 +1,74 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  font-family: var(--font-geist-sans), system-ui, -apple-system, "Segoe UI", Roboto,
+    Helvetica, Arial, sans-serif;
+}
+
+@layer base {
+  :root {
+    /* Menuto light theme — Deep Navy primary, Vibrant Teal accent, Lime highlight */
+    --background: 0 0% 100%;
+    --foreground: 217 45% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 217 45% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 217 45% 12%;
+    --primary: 217 72% 15%; /* #0A1E3F navy */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 210 40% 96%;
+    --secondary-foreground: 217 45% 15%;
+    --muted: 210 40% 96%;
+    --muted-foreground: 215 16% 42%;
+    --accent: 173 80% 40%; /* #14B8A6 teal */
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 214 25% 88%;
+    --input: 214 25% 88%;
+    --ring: 173 80% 40%; /* teal focus ring */
+    --chart-1: 217 72% 25%;
+    --chart-2: 173 80% 40%;
+    --chart-3: 83 78% 47%;
+    --chart-4: 199 89% 48%;
+    --chart-5: 43 96% 56%;
+    --radius: 0.6rem;
+  }
+  .dark {
+    --background: 217 45% 8%;
+    --foreground: 210 40% 96%;
+    --card: 217 42% 11%;
+    --card-foreground: 210 40% 96%;
+    --popover: 217 42% 11%;
+    --popover-foreground: 210 40% 96%;
+    --primary: 173 80% 42%; /* teal leads in dark */
+    --primary-foreground: 217 45% 8%;
+    --secondary: 217 33% 18%;
+    --secondary-foreground: 210 40% 96%;
+    --muted: 217 33% 18%;
+    --muted-foreground: 215 20% 65%;
+    --accent: 83 78% 47%; /* lime accent in dark */
+    --accent-foreground: 217 45% 10%;
+    --destructive: 0 63% 45%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 217 33% 20%;
+    --input: 217 33% 20%;
+    --ring: 173 80% 42%;
+    --chart-1: 173 80% 45%;
+    --chart-2: 83 78% 52%;
+    --chart-3: 199 89% 55%;
+    --chart-4: 43 96% 60%;
+    --chart-5: 217 72% 55%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
