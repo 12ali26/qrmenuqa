@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import {
-  addItem,
   deleteSection,
   moveSection,
   setSectionImage,
@@ -10,6 +9,7 @@ import {
 } from "@/app/dashboard/actions";
 import { ImageUpload } from "@/components/image-upload";
 import { ItemRow, type EditorItem } from "@/components/menu-editor/item-row";
+import { NewItemForm } from "@/components/menu-editor/new-item-form";
 import { SubmitButton } from "@/components/submit-button";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { Button } from "@/components/ui/button";
@@ -157,15 +157,7 @@ export function SectionCard({
           </ul>
         )}
 
-        <form action={addItem} className="grid gap-2 sm:grid-cols-[1fr_110px_auto]">
-          <input type="hidden" name="menu_id" value={menuId} />
-          <input type="hidden" name="section_id" value={section.id} />
-          <Input name="name" placeholder="New item name" required />
-          <Input name="price" placeholder="Price" />
-          <SubmitButton size="sm" pendingText="Adding…">
-            Add
-          </SubmitButton>
-        </form>
+        <NewItemForm menuId={menuId} sectionId={section.id} />
       </CardContent>
     </Card>
   );

@@ -198,28 +198,35 @@ drop policy if exists "menu-media public read" on storage.objects;
 create policy "menu-media public read" on storage.objects
   for select using (bucket_id = 'menu-media');
 
+-- NOTE: `name` is qualified as storage.objects.name — `menus` and `organizations`
+-- both have their own `name` column, which would otherwise shadow it inside the
+-- subquery and parse the restaurant/menu title as a path.
+
 drop policy if exists "menu-media member write" on storage.objects;
 create policy "menu-media member write" on storage.objects
   for insert to authenticated with check (
     bucket_id = 'menu-media'
-    and private.is_org_member((select m.organization_id from menus m
-      where m.id::text = (storage.foldername(name))[1]))
+    and exists (select 1 from menus m
+      where m.id::text = (storage.foldername(storage.objects.name))[1]
+        and private.is_org_member(m.organization_id))
   );
 
 drop policy if exists "menu-media member modify" on storage.objects;
 create policy "menu-media member modify" on storage.objects
   for update to authenticated using (
     bucket_id = 'menu-media'
-    and private.is_org_member((select m.organization_id from menus m
-      where m.id::text = (storage.foldername(name))[1]))
+    and exists (select 1 from menus m
+      where m.id::text = (storage.foldername(storage.objects.name))[1]
+        and private.is_org_member(m.organization_id))
   );
 
 drop policy if exists "menu-media member delete" on storage.objects;
 create policy "menu-media member delete" on storage.objects
   for delete to authenticated using (
     bucket_id = 'menu-media'
-    and private.is_org_member((select m.organization_id from menus m
-      where m.id::text = (storage.foldername(name))[1]))
+    and exists (select 1 from menus m
+      where m.id::text = (storage.foldername(storage.objects.name))[1]
+        and private.is_org_member(m.organization_id))
   );
 
 drop policy if exists "org-logos public read" on storage.objects;
@@ -230,22 +237,25 @@ drop policy if exists "org-logos member write" on storage.objects;
 create policy "org-logos member write" on storage.objects
   for insert to authenticated with check (
     bucket_id = 'org-logos'
-    and private.is_org_member((select o.id from organizations o
-      where o.id::text = (storage.foldername(name))[1]))
+    and exists (select 1 from organizations o
+      where o.id::text = (storage.foldername(storage.objects.name))[1]
+        and private.is_org_member(o.id))
   );
 
 drop policy if exists "org-logos member modify" on storage.objects;
 create policy "org-logos member modify" on storage.objects
   for update to authenticated using (
     bucket_id = 'org-logos'
-    and private.is_org_member((select o.id from organizations o
-      where o.id::text = (storage.foldername(name))[1]))
+    and exists (select 1 from organizations o
+      where o.id::text = (storage.foldername(storage.objects.name))[1]
+        and private.is_org_member(o.id))
   );
 
 drop policy if exists "org-logos member delete" on storage.objects;
 create policy "org-logos member delete" on storage.objects
   for delete to authenticated using (
     bucket_id = 'org-logos'
-    and private.is_org_member((select o.id from organizations o
-      where o.id::text = (storage.foldername(name))[1]))
+    and exists (select 1 from organizations o
+      where o.id::text = (storage.foldername(storage.objects.name))[1]
+        and private.is_org_member(o.id))
   );

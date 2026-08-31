@@ -250,12 +250,19 @@ export async function addItem(formData: FormData) {
     ? countQuery.eq("section_id", sectionId)
     : countQuery.is("section_id", null));
 
+  // `id` and `image_url` are optional: the richer add-item form pre-generates an
+  // id so it can upload a photo to storage before the row exists.
+  const providedId = String(formData.get("id") ?? "").trim();
+  const imageUrl = String(formData.get("image_url") ?? "").trim();
+
   const { error } = await supabase.from("menu_items").insert({
+    id: providedId || crypto.randomUUID(),
     menu_id: menuId,
     section_id: sectionId,
     name,
     description: String(formData.get("description") ?? "").trim() || null,
     price: num(formData.get("price")),
+    image_url: imageUrl || null,
     sort_order: count ?? 0,
   });
   if (error) throw new Error(error.message);
