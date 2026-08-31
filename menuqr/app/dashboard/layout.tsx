@@ -48,6 +48,12 @@ export default async function DashboardLayout({
             >
               Menus
             </Link>
+            <Link
+              href="/dashboard/settings"
+              className="text-muted-foreground hover:text-foreground"
+            >
+              Settings
+            </Link>
             <form action="/auth/signout" method="post">
               <Button type="submit" variant="ghost" size="sm">
                 Sign out

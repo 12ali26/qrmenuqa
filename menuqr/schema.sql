@@ -146,3 +146,102 @@ create policy "members read their views" on menu_views
   for select using (
     private.is_org_member((select organization_id from menus where menus.id = menu_views.menu_id))
   );
+
+-- ============================================================
+--  Batch A additions: sections as rows, images, currency + logo
+-- ============================================================
+
+create table if not exists menu_sections (
+  id          uuid primary key default uuid_generate_v4(),
+  menu_id     uuid not null references menus(id) on delete cascade,
+  name        text not null,
+  description text,
+  image_url   text,
+  sort_order  int not null default 0,
+  created_at  timestamptz not null default now()
+);
+create index if not exists menu_sections_menu_id_idx on menu_sections(menu_id);
+
+alter table menu_items add column if not exists section_id uuid
+  references menu_sections(id) on delete set null;
+alter table menu_items add column if not exists image_url text;
+create index if not exists menu_items_section_id_idx on menu_items(section_id);
+
+alter table organizations add column if not exists currency text not null default 'USD';
+alter table organizations add column if not exists logo_url text;
+
+alter table menu_sections enable row level security;
+
+drop policy if exists "members manage sections" on menu_sections;
+create policy "members manage sections" on menu_sections
+  for all
+  using (private.is_org_member((select organization_id from menus where menus.id = menu_sections.menu_id)))
+  with check (private.is_org_member((select organization_id from menus where menus.id = menu_sections.menu_id)));
+
+drop policy if exists "anyone reads sections of a published menu" on menu_sections;
+create policy "anyone reads sections of a published menu" on menu_sections
+  for select using (
+    exists (select 1 from menus where menus.id = menu_sections.menu_id and menus.is_published)
+  );
+
+-- ---------- Storage buckets ----------
+insert into storage.buckets (id, name, public) values ('menu-media', 'menu-media', true)
+  on conflict (id) do nothing;
+insert into storage.buckets (id, name, public) values ('org-logos', 'org-logos', true)
+  on conflict (id) do nothing;
+
+drop policy if exists "menu-media public read" on storage.objects;
+create policy "menu-media public read" on storage.objects
+  for select using (bucket_id = 'menu-media');
+
+drop policy if exists "menu-media member write" on storage.objects;
+create policy "menu-media member write" on storage.objects
+  for insert to authenticated with check (
+    bucket_id = 'menu-media'
+    and private.is_org_member((select m.organization_id from menus m
+      where m.id::text = (storage.foldername(name))[1]))
+  );
+
+drop policy if exists "menu-media member modify" on storage.objects;
+create policy "menu-media member modify" on storage.objects
+  for update to authenticated using (
+    bucket_id = 'menu-media'
+    and private.is_org_member((select m.organization_id from menus m
+      where m.id::text = (storage.foldername(name))[1]))
+  );
+
+drop policy if exists "menu-media member delete" on storage.objects;
+create policy "menu-media member delete" on storage.objects
+  for delete to authenticated using (
+    bucket_id = 'menu-media'
+    and private.is_org_member((select m.organization_id from menus m
+      where m.id::text = (storage.foldername(name))[1]))
+  );
+
+drop policy if exists "org-logos public read" on storage.objects;
+create policy "org-logos public read" on storage.objects
+  for select using (bucket_id = 'org-logos');
+
+drop policy if exists "org-logos member write" on storage.objects;
+create policy "org-logos member write" on storage.objects
+  for insert to authenticated with check (
+    bucket_id = 'org-logos'
+    and private.is_org_member((select o.id from organizations o
+      where o.id::text = (storage.foldername(name))[1]))
+  );
+
+drop policy if exists "org-logos member modify" on storage.objects;
+create policy "org-logos member modify" on storage.objects
+  for update to authenticated using (
+    bucket_id = 'org-logos'
+    and private.is_org_member((select o.id from organizations o
+      where o.id::text = (storage.foldername(name))[1]))
+  );
+
+drop policy if exists "org-logos member delete" on storage.objects;
+create policy "org-logos member delete" on storage.objects
+  for delete to authenticated using (
+    bucket_id = 'org-logos'
+    and private.is_org_member((select o.id from organizations o
+      where o.id::text = (storage.foldername(name))[1]))
+  );

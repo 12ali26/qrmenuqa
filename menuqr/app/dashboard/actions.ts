@@ -4,10 +4,50 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentOrg, slugify } from "@/lib/org";
+import { CURRENCIES } from "@/lib/format";
 
 function randomSuffix() {
   return Math.random().toString(36).slice(2, 6);
 }
+
+function num(value: FormDataEntryValue | null): number | null {
+  const raw = String(value ?? "").trim();
+  if (!raw) return null;
+  const n = Number(raw.replace(/[^0-9.]/g, ""));
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Renumber a set of sibling rows and move one of them up or down by one. */
+async function reorderSiblings(
+  table: "menu_sections" | "menu_items",
+  match: Record<string, string | null>,
+  id: string,
+  dir: "up" | "down",
+) {
+  const supabase = await createClient();
+  let query = supabase
+    .from(table)
+    .select("id")
+    .order("sort_order", { ascending: true })
+    .order("created_at", { ascending: true });
+  for (const [k, v] of Object.entries(match)) {
+    query = v === null ? query.is(k, null) : query.eq(k, v);
+  }
+  const { data } = await query;
+  const ids = (data ?? []).map((r) => r.id as string);
+  const i = ids.indexOf(id);
+  if (i === -1) return;
+  const j = dir === "up" ? i - 1 : i + 1;
+  if (j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  await Promise.all(
+    ids.map((rowId, order) =>
+      supabase.from(table).update({ sort_order: order }).eq("id", rowId),
+    ),
+  );
+}
+
+// ---------- Organization ----------
 
 export async function createOrg(formData: FormData) {
   const name = String(formData.get("name") ?? "").trim();
@@ -24,19 +64,53 @@ export async function createOrg(formData: FormData) {
     .insert({ name, slug: `${slugify(name)}-${randomSuffix()}` })
     .select("id")
     .single();
-
-  if (error || !org) {
-    throw new Error(error?.message ?? "Could not create restaurant");
-  }
+  if (error || !org) throw new Error(error?.message ?? "Could not create restaurant");
 
   const { error: memberError } = await supabase
     .from("organization_members")
     .insert({ organization_id: org.id, user_id: user.id, role: "owner" });
-
   if (memberError) throw new Error(memberError.message);
 
   revalidatePath("/dashboard");
 }
+
+export async function updateOrg(formData: FormData) {
+  const org = await getCurrentOrg();
+  if (!org) redirect("/dashboard");
+
+  const name = String(formData.get("name") ?? "").trim();
+  const currency = String(formData.get("currency") ?? "USD").trim().toUpperCase();
+  if (!name) return;
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("organizations")
+    .update({
+      name,
+      currency: (CURRENCIES as readonly string[]).includes(currency)
+        ? currency
+        : "USD",
+    })
+    .eq("id", org.id);
+  if (error) throw new Error(error.message);
+
+  revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard");
+}
+
+export async function setOrgLogo(url: string) {
+  const org = await getCurrentOrg();
+  if (!org) return;
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("organizations")
+    .update({ logo_url: url || null })
+    .eq("id", org.id);
+  if (error) throw new Error(error.message);
+  revalidatePath("/dashboard/settings");
+}
+
+// ---------- Menus ----------
 
 export async function createMenu(formData: FormData) {
   const name = String(formData.get("name") ?? "").trim();
@@ -51,7 +125,6 @@ export async function createMenu(formData: FormData) {
     .insert({ organization_id: org.id, name })
     .select("id")
     .single();
-
   if (error || !menu) throw new Error(error?.message ?? "Could not create menu");
 
   revalidatePath("/dashboard");
@@ -75,7 +148,6 @@ export async function updateMenu(formData: FormData) {
       updated_at: new Date().toISOString(),
     })
     .eq("id", id);
-
   if (error) throw new Error(error.message);
 
   revalidatePath(`/dashboard/menus/${id}`);
@@ -85,34 +157,166 @@ export async function updateMenu(formData: FormData) {
 export async function deleteMenu(formData: FormData) {
   const id = String(formData.get("id") ?? "");
   if (!id) return;
-
   const supabase = await createClient();
   const { error } = await supabase.from("menus").delete().eq("id", id);
   if (error) throw new Error(error.message);
-
   revalidatePath("/dashboard");
   redirect("/dashboard");
 }
 
-export async function addItem(formData: FormData) {
+// ---------- Sections ----------
+
+export async function createSection(formData: FormData) {
   const menuId = String(formData.get("menu_id") ?? "");
   const name = String(formData.get("name") ?? "").trim();
-  const section = String(formData.get("section") ?? "").trim();
-  const description = String(formData.get("description") ?? "").trim();
-  const priceRaw = String(formData.get("price") ?? "").trim();
   if (!menuId || !name) return;
 
-  const price = priceRaw ? Number(priceRaw.replace(/[^0-9.]/g, "")) : null;
+  const supabase = await createClient();
+  const { count } = await supabase
+    .from("menu_sections")
+    .select("id", { count: "exact", head: true })
+    .eq("menu_id", menuId);
+
+  const { error } = await supabase
+    .from("menu_sections")
+    .insert({ menu_id: menuId, name, sort_order: count ?? 0 });
+  if (error) throw new Error(error.message);
+  revalidatePath(`/dashboard/menus/${menuId}`);
+}
+
+export async function updateSection(formData: FormData) {
+  const id = String(formData.get("id") ?? "");
+  const menuId = String(formData.get("menu_id") ?? "");
+  const name = String(formData.get("name") ?? "").trim();
+  const description = String(formData.get("description") ?? "").trim();
+  if (!id || !name) return;
 
   const supabase = await createClient();
+  const { error } = await supabase
+    .from("menu_sections")
+    .update({ name, description: description || null })
+    .eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidatePath(`/dashboard/menus/${menuId}`);
+}
+
+export async function deleteSection(formData: FormData) {
+  const id = String(formData.get("id") ?? "");
+  const menuId = String(formData.get("menu_id") ?? "");
+  if (!id) return;
+  const supabase = await createClient();
+  const { error } = await supabase.from("menu_sections").delete().eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidatePath(`/dashboard/menus/${menuId}`);
+}
+
+export async function moveSection(formData: FormData) {
+  const id = String(formData.get("id") ?? "");
+  const menuId = String(formData.get("menu_id") ?? "");
+  const dir = formData.get("dir") === "up" ? "up" : "down";
+  if (!id || !menuId) return;
+  await reorderSiblings("menu_sections", { menu_id: menuId }, id, dir);
+  revalidatePath(`/dashboard/menus/${menuId}`);
+}
+
+export async function setSectionImage(
+  sectionId: string,
+  menuId: string,
+  url: string,
+) {
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("menu_sections")
+    .update({ image_url: url || null })
+    .eq("id", sectionId);
+  if (error) throw new Error(error.message);
+  revalidatePath(`/dashboard/menus/${menuId}`);
+}
+
+// ---------- Items ----------
+
+export async function addItem(formData: FormData) {
+  const menuId = String(formData.get("menu_id") ?? "");
+  const sectionId = String(formData.get("section_id") ?? "") || null;
+  const name = String(formData.get("name") ?? "").trim();
+  if (!menuId || !name) return;
+
+  const supabase = await createClient();
+  const countQuery = supabase
+    .from("menu_items")
+    .select("id", { count: "exact", head: true })
+    .eq("menu_id", menuId);
+  const { count } = await (sectionId
+    ? countQuery.eq("section_id", sectionId)
+    : countQuery.is("section_id", null));
+
   const { error } = await supabase.from("menu_items").insert({
     menu_id: menuId,
+    section_id: sectionId,
     name,
-    section: section || null,
-    description: description || null,
-    price: Number.isFinite(price as number) ? price : null,
+    description: String(formData.get("description") ?? "").trim() || null,
+    price: num(formData.get("price")),
+    sort_order: count ?? 0,
   });
+  if (error) throw new Error(error.message);
+  revalidatePath(`/dashboard/menus/${menuId}`);
+}
 
+export async function updateItem(formData: FormData) {
+  const id = String(formData.get("id") ?? "");
+  const menuId = String(formData.get("menu_id") ?? "");
+  const name = String(formData.get("name") ?? "").trim();
+  if (!id || !name) return;
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("menu_items")
+    .update({
+      name,
+      description: String(formData.get("description") ?? "").trim() || null,
+      price: num(formData.get("price")),
+      section_id: String(formData.get("section_id") ?? "") || null,
+    })
+    .eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidatePath(`/dashboard/menus/${menuId}`);
+}
+
+export async function toggleItemAvailable(formData: FormData) {
+  const id = String(formData.get("id") ?? "");
+  const menuId = String(formData.get("menu_id") ?? "");
+  const next = formData.get("available") === "true";
+  if (!id) return;
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("menu_items")
+    .update({ is_available: next })
+    .eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidatePath(`/dashboard/menus/${menuId}`);
+}
+
+export async function moveItem(formData: FormData) {
+  const id = String(formData.get("id") ?? "");
+  const menuId = String(formData.get("menu_id") ?? "");
+  const sectionId = String(formData.get("section_id") ?? "") || null;
+  const dir = formData.get("dir") === "up" ? "up" : "down";
+  if (!id || !menuId) return;
+  await reorderSiblings(
+    "menu_items",
+    { menu_id: menuId, section_id: sectionId },
+    id,
+    dir,
+  );
+  revalidatePath(`/dashboard/menus/${menuId}`);
+}
+
+export async function setItemImage(itemId: string, menuId: string, url: string) {
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("menu_items")
+    .update({ image_url: url || null })
+    .eq("id", itemId);
   if (error) throw new Error(error.message);
   revalidatePath(`/dashboard/menus/${menuId}`);
 }
@@ -121,10 +325,8 @@ export async function deleteItem(formData: FormData) {
   const id = String(formData.get("id") ?? "");
   const menuId = String(formData.get("menu_id") ?? "");
   if (!id) return;
-
   const supabase = await createClient();
   const { error } = await supabase.from("menu_items").delete().eq("id", id);
   if (error) throw new Error(error.message);
-
   revalidatePath(`/dashboard/menus/${menuId}`);
 }
