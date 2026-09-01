@@ -50,6 +50,9 @@ export function ImportWizard({
     itemsAdded: number;
   } | null>(null);
   const [committing, startCommit] = useTransition();
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(
+    null,
+  );
 
   const sectionOptions = useMemo(() => {
     const set = new Set<string>(existingSections);
@@ -59,22 +62,105 @@ export function ImportWizard({
 
   const includedCount = rows.filter((r) => r.include && r.name.trim()).length;
 
+  async function postChunk(part: File): Promise<ParseResponse> {
+    const fd = new FormData();
+    fd.append("file", part);
+    const res = await fetch(`/api/menus/${menuId}/parse-import`, {
+      method: "POST",
+      body: fd,
+    });
+    const text = await res.text();
+    let data: (ParseResponse & { error?: string }) | null = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      // Non-JSON body — almost always a serverless timeout page.
+    }
+    if (!res.ok || !data) {
+      if (res.status === 504 || res.status === 413) {
+        throw new Error(
+          "That took too long for one pass. Try a smaller PDF (fewer pages) — big menus can be split into a few files.",
+        );
+      }
+      throw new Error(data?.error || "Couldn't read that file.");
+    }
+    return data;
+  }
+
+  function mergeParsed(parts: ParseResponse[]): ParseResponse["sections"] {
+    const order: string[] = [];
+    const bySection = new Map<
+      string,
+      Map<string, ParseResponse["sections"][number]["items"][number]>
+    >();
+    for (const part of parts) {
+      for (const section of part.sections) {
+        const key = (section.name ?? "").trim();
+        const lk = key.toLowerCase();
+        if (!bySection.has(lk)) {
+          bySection.set(lk, new Map());
+          order.push(key);
+        }
+        const items = bySection.get(lk)!;
+        for (const item of section.items) {
+          const ik = (item.name ?? "").trim().toLowerCase();
+          if (ik && !items.has(ik)) items.set(ik, item);
+        }
+      }
+    }
+    return order.map((name) => ({
+      name,
+      items: [...bySection.get(name.toLowerCase())!.values()],
+    }));
+  }
+
   async function handleUpload(file: File) {
     setError("");
     setBusy(true);
+    setProgress(null);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch(`/api/menus/${menuId}/parse-import`, {
-        method: "POST",
-        body: fd,
-      });
-      const data = (await res.json()) as ParseResponse & { error?: string };
-      if (!res.ok) {
-        throw new Error(data.error || "Couldn't read that file.");
+      const isPdf =
+        file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+      let sections: ParseResponse["sections"];
+
+      if (isPdf) {
+        const { PDFDocument } = await import("pdf-lib");
+        const srcBytes = await file.arrayBuffer();
+        const src = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
+        const total = src.getPageCount();
+        const PER = 2;
+
+        if (total <= PER) {
+          sections = (await postChunk(file)).sections;
+        } else {
+          const parts: ParseResponse[] = [];
+          const chunks = Math.ceil(total / PER);
+          setProgress({ done: 0, total: chunks });
+          for (let start = 0; start < total; start += PER) {
+            const out = await PDFDocument.create();
+            const idx = Array.from(
+              { length: Math.min(PER, total - start) },
+              (_, k) => start + k,
+            );
+            const pages = await out.copyPages(src, idx);
+            pages.forEach((p) => out.addPage(p));
+            const bytes = await out.save();
+            const chunkFile = new File(
+              [bytes],
+              `chunk-${start + 1}.pdf`,
+              { type: "application/pdf" },
+            );
+            parts.push(await postChunk(chunkFile));
+            setProgress({ done: parts.length, total: chunks });
+          }
+          sections = mergeParsed(parts);
+        }
+      } else {
+        sections = (await postChunk(file)).sections;
       }
+
       const flat: Row[] = [];
-      for (const section of data.sections) {
+      for (const section of sections) {
         for (const item of section.items) {
           flat.push({
             key: crypto.randomUUID(),
@@ -95,6 +181,7 @@ export function ImportWizard({
       setError(e instanceof Error ? e.message : "Upload failed.");
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   }
 
@@ -199,7 +286,9 @@ export function ImportWizard({
             </Button>
             {busy && (
               <p className="text-xs text-muted-foreground">
-                A big menu can take up to a minute.
+                {progress
+                  ? `Reading section ${progress.done} of ${progress.total}…`
+                  : "This can take a bit for a large menu."}
               </p>
             )}
           </div>

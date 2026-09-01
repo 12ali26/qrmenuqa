@@ -100,14 +100,17 @@ export async function parseMenuFile(
 
   const response = await client.messages.parse({
     model: "claude-opus-5",
-    // Kept under the SDK's non-streaming ceiling (~21.3k = 128k * 10min/60min).
-    // Comfortably covers a menu within the 10 MB / ~20-page upload cap.
-    max_tokens: 20000,
-    // Opus 5 runs adaptive thinking by default; if structured output ever
-    // conflicts with it, add: thinking: { type: "disabled" }
+    // The client splits large PDFs into ~2-page chunks, so each call is small.
+    // 12k stays well under the SDK's non-streaming ceiling (~21.3k).
+    max_tokens: 12000,
+    // Low effort: this is straight extraction, not reasoning — keeps each call
+    // fast enough to finish inside the serverless time limit.
     system: SYSTEM,
     messages: [{ role: "user", content: userContent }],
-    output_config: { format: zodOutputFormat(MenuImportSchema) },
+    output_config: {
+      format: zodOutputFormat(MenuImportSchema),
+      effort: "low",
+    },
   });
 
   if (response.stop_reason === "refusal") {
