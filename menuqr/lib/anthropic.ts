@@ -11,5 +11,12 @@ export function anthropic() {
       "ANTHROPIC_API_KEY is not set — add it in Vercel (and .env.local) to enable menu import.",
     );
   }
-  return new Anthropic();
+  // Workspace-scoped / identity-linked keys require an explicit workspace id
+  // header on every request. Plain keys don't need this.
+  const workspaceId = process.env.ANTHROPIC_WORKSPACE_ID?.trim();
+  return new Anthropic(
+    workspaceId
+      ? { defaultHeaders: { "anthropic-workspace-id": workspaceId } }
+      : {},
+  );
 }
