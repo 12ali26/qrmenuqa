@@ -4,7 +4,10 @@ import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import { createAnonClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
-import { formatPrice } from "@/lib/format";
+import {
+  MenuBrowser,
+  type BrowserSection,
+} from "@/components/public-menu/menu-browser";
 
 export const dynamic = "force-dynamic";
 
@@ -105,8 +108,29 @@ export default async function PublicMenuPage({
   const itemsFor = (sectionId: string | null) =>
     items.filter((it) => it.section_id === sectionId);
   const unsectioned = itemsFor(null);
-  const orderedSections = sections.filter((s) => itemsFor(s.id).length > 0);
   const isEmpty = items.length === 0;
+
+  const groups: BrowserSection[] = [];
+  if (unsectioned.length > 0) {
+    groups.push({
+      id: "_more",
+      name: "More",
+      description: null,
+      image_url: null,
+      items: unsectioned,
+    });
+  }
+  for (const s of sections) {
+    const secItems = itemsFor(s.id);
+    if (secItems.length === 0) continue;
+    groups.push({
+      id: s.id,
+      name: s.name,
+      description: s.description,
+      image_url: s.image_url,
+      items: secItems,
+    });
+  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -139,37 +163,7 @@ export default async function PublicMenuPage({
             This menu doesn&apos;t have any items yet.
           </p>
         ) : (
-          <div className="space-y-10 py-8">
-            {unsectioned.length > 0 && (
-              <ItemList items={unsectioned} currency={currency} />
-            )}
-            {orderedSections.map((section) => (
-              <section key={section.id} className="space-y-4">
-                {section.image_url && (
-                  <div className="relative aspect-[3/1] w-full overflow-hidden rounded-lg">
-                    <Image
-                      src={section.image_url}
-                      alt={section.name}
-                      fill
-                      sizes="(max-width: 640px) 100vw, 576px"
-                      className="object-cover"
-                    />
-                  </div>
-                )}
-                <div>
-                  <h2 className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-                    {section.name}
-                  </h2>
-                  {section.description && (
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {section.description}
-                    </p>
-                  )}
-                </div>
-                <ItemList items={itemsFor(section.id)} currency={currency} />
-              </section>
-            ))}
-          </div>
+          <MenuBrowser sections={groups} currency={currency} />
         )}
 
         <footer className="mt-8 border-t pt-6 text-center text-xs text-muted-foreground">
@@ -177,40 +171,5 @@ export default async function PublicMenuPage({
         </footer>
       </div>
     </div>
-  );
-}
-
-function ItemList({ items, currency }: { items: Item[]; currency: string }) {
-  return (
-    <ul className="space-y-5">
-      {items.map((item) => (
-        <li key={item.id} className="flex gap-4">
-          {item.image_url && (
-            <Image
-              src={item.image_url}
-              alt={item.name}
-              width={80}
-              height={80}
-              className="h-20 w-20 shrink-0 rounded-lg border object-cover"
-            />
-          )}
-          <div className="min-w-0 flex-1">
-            <div className="flex items-baseline justify-between gap-4">
-              <span className="font-medium text-foreground">{item.name}</span>
-              {item.price != null && (
-                <span className="shrink-0 tabular-nums text-foreground">
-                  {formatPrice(item.price, currency)}
-                </span>
-              )}
-            </div>
-            {item.description && (
-              <p className="mt-0.5 text-sm text-muted-foreground">
-                {item.description}
-              </p>
-            )}
-          </div>
-        </li>
-      ))}
-    </ul>
   );
 }
