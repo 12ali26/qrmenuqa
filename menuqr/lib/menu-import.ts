@@ -100,7 +100,9 @@ export async function parseMenuFile(
 
   const response = await client.messages.parse({
     model: "claude-opus-5",
-    max_tokens: 32000,
+    // Kept under the SDK's non-streaming ceiling (~21.3k = 128k * 10min/60min).
+    // Comfortably covers a menu within the 10 MB / ~20-page upload cap.
+    max_tokens: 20000,
     // Opus 5 runs adaptive thinking by default; if structured output ever
     // conflicts with it, add: thinking: { type: "disabled" }
     system: SYSTEM,
